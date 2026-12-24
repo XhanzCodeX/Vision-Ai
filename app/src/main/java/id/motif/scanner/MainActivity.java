@@ -95,22 +95,30 @@ public class MainActivity extends Activity {
         input.rewind(); float[][] output=new float[1][3]; model.run(input,output); return output[0];
     }
     private void match(Bitmap b) {
-        double[] f=extract(b); double best=Double.MAX_VALUE; int index=-1;
-        for(int i=0;i<features.length;i++) if(features[i]!=null) { double d=distance(f,features[i]); if(d<best){best=d;index=i;} }
-        int r=(int)Math.round(f[24]*255),g=(int)Math.round(f[25]*255),bl=(int)Math.round(f[26]*255);
-        String hex=String.format(Locale.US,"#%02X%02X%02X",r,g,bl);
-        if(index<0) { reference.setVisibility(View.GONE); referenceLabel.setVisibility(View.GONE); result.setText("Database referensi tidak tersedia."); return; }
-        try (InputStream in = getAssets().open(files[index])) {
-            Bitmap ref = BitmapFactory.decodeStream(in);
+        reference.setVisibility(View.GONE);
+        referenceLabel.setVisibility(View.GONE);
+        reference.setImageDrawable(null);
+        double[] f=extract(b); double best=Double.MAX_VALUE, second=Double.MAX_VALUE; int index=-1;
+        for(int i=0;i<features.length;i++) if(features[i]!=null) {
+            double d=distance(f,features[i]);
+            if(d<best) { second=best; best=d; index=i; }
+            else if(d<second) second=d;
+        }
+        // Conservative prototype thresholds, not calibrated accuracy estimates.
+        // Reject unknown or ambiguous images rather than always returning the nearest.
+        boolean accepted=index>=0 && best<=0.22 && (second==Double.MAX_VALUE || second-best>=0.08);
+        if(!accepted) {
+            result.setText("Motif tidak dikenali.\nTidak ada referensi yang cukup mirip atau hasil ambigu.");
+            return;
+        }
+        try (InputStream in=getAssets().open(files[index])) {
+            Bitmap ref=BitmapFactory.decodeStream(in);
+            if(ref==null) throw new java.io.IOException("Referensi tidak valid");
             reference.setImageBitmap(ref); reference.setVisibility(View.VISIBLE);
             referenceLabel.setText("Foto referensi: " + names[index]); referenceLabel.setVisibility(View.VISIBLE);
-        } catch (Exception e) { reference.setVisibility(View.GONE); referenceLabel.setVisibility(View.GONE); }
-        String ai="AI tidak tersedia";
-        if(model!=null) {
-            float[] scores=classify(b); int top=0; for(int i=1;i<scores.length;i++) if(scores[i]>scores[top]) top=i;
-            String[] classes={"Kayu", "Marmer", "Polos"};
-            ai="Prediksi CNN: "+classes[top]+"\nSkor model: "+String.format(Locale.US,"%.1f%%",scores[top]*100)+" (bukan akurasi)";
-        }
-        result.setText(ai+"\n\nReferensi terdekat: "+names[index]+"\n"+descriptions[index]+"\nWarna rata-rata: "+hex+"\nJarak fitur: "+String.format(Locale.US,"%.3f",best)+"\n\nHasil perkiraan, bukan identifikasi pasti. Gambar lain juga akan mendapat referensi terdekat.");
+        } catch (Exception e) { result.setText("Foto referensi tidak tersedia."); return; }
+        int r=(int)Math.round(f[24]*255),g=(int)Math.round(f[25]*255),bl=(int)Math.round(f[26]*255);
+        String hex=String.format(Locale.US,"#%02X%02X%02X",r,g,bl);
+        result.setText("Kemungkinan cocok: "+names[index]+"\n"+descriptions[index]+"\nWarna rata-rata: "+hex+"\nJarak fitur: "+String.format(Locale.US,"%.3f",best)+"\nHasil perkiraan, bukan kepastian.");
     }
 }
