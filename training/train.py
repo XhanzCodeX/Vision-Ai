@@ -35,5 +35,24 @@ model=tf.keras.Sequential([
     tf.keras.layers.Dense(3, activation='softmax')])
 model.compile(optimizer='adam', loss='sparse_categorical_crossentropy', metrics=['accuracy'])
 model.fit(x,y,epochs=12,batch_size=32,verbose=2)
-converter=tf.lite.TFLiteConverter.from_keras_model(model)
-(assets/'motif.tflite').write_bytes(converter.convert())
+# Export a fixed inference signature, avoiding Keras 3 conversion paths.
+@tf.function(input_signature=[tf.TensorSpec([1, 96, 96, 3], tf.float32)])
+def infer(images):
+    return model(images, training=False)
+
+converter = tf.lite.TFLiteConverter.from_concrete_functions(
+    [infer.get_concrete_function()], model)
+converter.optimizations = []
+output = converter.convert()
+# Check the exported model before packaging it in the APK.
+interpreter = tf.lite.Interpreter(model_content=output)
+interpreter.allocate_tensors()
+input_info = interpreter.get_input_details()[0]
+output_info = interpreter.get_output_details()[0]
+assert list(input_info['shape']) == [1, 96, 96, 3]
+assert list(output_info['shape']) == [1, 3]
+interpreter.set_tensor(input_info['index'], np.zeros((1, 96, 96, 3), dtype=np.float32))
+interpreter.invoke()
+assert np.isfinite(interpreter.get_tensor(output_info['index'])).all()
+(assets/'motif.tflite').write_bytes(output)
+print('TFLite export and smoke test passed')
