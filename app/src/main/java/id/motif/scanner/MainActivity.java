@@ -19,6 +19,8 @@ import java.io.ByteArrayOutputStream;
 
 public class MainActivity extends Activity {
     private ImageView preview;
+    private ImageView reference;
+    private TextView referenceLabel;
     private TextView result;
     private Interpreter model;
     private final String[] files = {"001_wood.jpg", "002_marble.jpg", "003_cream.jpg", "004_orange.jpg"};
@@ -41,6 +43,8 @@ public class MainActivity extends Activity {
         Button camera = new Button(this); camera.setText("Ambil foto kamera"); layout.addView(camera);
         camera.setOnClickListener(v -> { try { startActivityForResult(new Intent(MediaStore.ACTION_IMAGE_CAPTURE), 2); } catch (Exception e) { Toast.makeText(this,"Kamera tidak tersedia",Toast.LENGTH_SHORT).show(); } });
         result = new TextView(this); result.setTextSize(16); result.setPadding(0,dp(12),0,0); result.setText("Pilih gambar untuk mencocokkan motif."); layout.addView(result);
+        referenceLabel = new TextView(this); referenceLabel.setTextSize(20); referenceLabel.setVisibility(View.GONE); layout.addView(referenceLabel);
+        reference = new ImageView(this); reference.setScaleType(ImageView.ScaleType.FIT_CENTER); reference.setBackgroundColor(0xffeeeeee); reference.setVisibility(View.GONE); layout.addView(reference, new LinearLayout.LayoutParams(-1, dp(260)));
         try (InputStream in = getAssets().open("motif.tflite")) {
             ByteArrayOutputStream out = new ByteArrayOutputStream(); byte[] buf = new byte[8192]; int n;
             while ((n=in.read(buf))!=-1) out.write(buf,0,n);
@@ -95,7 +99,12 @@ public class MainActivity extends Activity {
         for(int i=0;i<features.length;i++) if(features[i]!=null) { double d=distance(f,features[i]); if(d<best){best=d;index=i;} }
         int r=(int)Math.round(f[24]*255),g=(int)Math.round(f[25]*255),bl=(int)Math.round(f[26]*255);
         String hex=String.format(Locale.US,"#%02X%02X%02X",r,g,bl);
-        if(index<0) { result.setText("Database referensi tidak tersedia."); return; }
+        if(index<0) { reference.setVisibility(View.GONE); referenceLabel.setVisibility(View.GONE); result.setText("Database referensi tidak tersedia."); return; }
+        try (InputStream in = getAssets().open(files[index])) {
+            Bitmap ref = BitmapFactory.decodeStream(in);
+            reference.setImageBitmap(ref); reference.setVisibility(View.VISIBLE);
+            referenceLabel.setText("Foto referensi: " + names[index]); referenceLabel.setVisibility(View.VISIBLE);
+        } catch (Exception e) { reference.setVisibility(View.GONE); referenceLabel.setVisibility(View.GONE); }
         String ai="AI tidak tersedia";
         if(model!=null) {
             float[] scores=classify(b); int top=0; for(int i=1;i<scores.length;i++) if(scores[i]>scores[top]) top=i;
